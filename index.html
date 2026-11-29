@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="sk"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Kvíz – mobil</title>
+<style>
+  html,body{margin:0;height:100%;background:#1c1c1e;font-family:-apple-system,Helvetica,Arial,sans-serif;}
+  #screen{position:fixed;inset:0;display:flex;flex-direction:column;background:#fff;}
+  .half{flex:1 1 50%;min-height:0;display:flex;align-items:center;justify-content:center;padding:48px 16px 16px;box-sizing:border-box;text-align:center;font-size:9vh;font-weight:700;line-height:1.15;overflow:hidden;white-space:pre-wrap;}
+  #bottom{border-top:3px solid #e5e5ea;}
+  .q{color:#8e8e93;font-weight:600;} .a{color:#1d1d1f;font-weight:700;}
+  #bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;align-items:center;justify-content:center;padding:8px;background:rgba(255,255,255,.92);font-size:14px;color:#6e6e73;}
+  #wake{font:inherit;font-size:14px;padding:8px 12px;border-radius:8px;border:0;background:#0a84ff;color:#fff;}
+  #nosrc{display:none;position:fixed;inset:0;background:#fff;align-items:center;justify-content:center;padding:24px;text-align:center;font-size:18px;}
+</style></head>
+<body>
+<div id="screen">
+  <div id="top" class="half"></div>
+  <div id="bottom" class="half"></div>
+</div>
+<div id="bar"><span id="st">Pripájam…</span><button id="wake">Nevypínať displej</button></div>
+<div id="nosrc">Chýba odkaz. Otvorte adresu, ktorú zobrazuje aplikácia na počítači.</div>
+<script>
+(() => {
+  const topic = new URLSearchParams(location.search).get('t');
+  const topEl = document.getElementById('top');
+  const bottomEl = document.getElementById('bottom');
+  const st = document.getElementById('st');
+  const wakeBtn = document.getElementById('wake');
+  if (!topic) { document.getElementById('nosrc').style.display = 'flex'; return; }
+
+  function fit(el) {
+    const max = Math.round(window.innerHeight * 0.09);
+    let size = max;
+    el.style.fontSize = size + 'px';
+    const box = el;
+    while ((box.scrollHeight > box.clientHeight || box.scrollWidth > box.clientWidth) && size > 12) {
+      size -= 2; el.style.fontSize = size + 'px';
+    }
+  }
+
+  // Rozdelenie: časť otázky sivo, odpoveď čierno (rovnako ako v aplikácii).
+  function fillTop(text) {
+    topEl.textContent = '';
+    const m = (text || '').match(/^(\d+\.|.*?\.\.\.)\s+(.+)$/);
+    if (m) {
+      const q = document.createElement('span'); q.className = 'q'; q.textContent = m[1] + ' ';
+      const a = document.createElement('span'); a.className = 'a'; a.textContent = m[2];
+      topEl.append(q, a);
+    } else {
+      const a = document.createElement('span'); a.className = 'a'; a.textContent = text || '';
+      topEl.append(a);
+    }
+    fit(topEl);
+  }
+
+  function apply(msg) {
+    if (msg.typ === 'top') fillTop(msg.text);
+    else if (msg.typ === 'bottom') { bottomEl.textContent = msg.text || ''; fit(bottomEl); }
+  }
+
+  function handle(raw) {
+    try { apply(JSON.parse(raw)); } catch (e) { /* neplatná správa */ }
+  }
+
+  // 1) Posledný stav z cache (ak telefón prišiel neskôr).
+  fetch(`https://ntfy.sh/${topic}/json?poll=1&since=all`, { cache: 'no-store' })
+    .then(r => r.text())
+    .then(t => {
+      let lastTop = null, lastBottom = null;
+      t.split('\n').filter(Boolean).forEach(line => {
+        try {
+          const ev = JSON.parse(line);
+          if (ev.event !== 'message') return;
+          const m = JSON.parse(ev.message);
+          if (m.typ === 'top') lastTop = m; else if (m.typ === 'bottom') lastBottom = m;
+        } catch (e) {}
+      });
+      if (lastTop) apply(lastTop);
+      if (lastBottom) apply(lastBottom);
+    })
+    .catch(() => {});
+
+  // 2) Živé správy.
+  const es = new EventSource(`https://ntfy.sh/${topic}/sse`);
+  es.onopen = () => { st.textContent = 'Pripojené'; };
+  es.onerror = () => { st.textContent = 'Spojenie sa prerušilo, pripájam znova…'; };
+  es.onmessage = e => {
+    try { const ev = JSON.parse(e.data); if (ev.event === 'message') handle(ev.message); } catch (err) {}
+  };
+
+  // 3) Nevypínanie displeja (Screen Wake Lock).
+  let lock = null, wanted = false;
+  async function keepAwake() {
+    try {
+      lock = await navigator.wakeLock.request('screen');
+      wanted = true;
+      wakeBtn.style.display = 'none';
+      lock.addEventListener('release', () => { lock = null; wakeBtn.style.display = ''; });
+    } catch (e) {
+      st.textContent = 'Nevypínanie nefunguje: ' + e.message;
+    }
+  }
+  wakeBtn.addEventListener('click', keepAwake);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && wanted && !lock) keepAwake();
+  });
+  window.addEventListener('resize', () => { fit(topEl); fit(bottomEl); });
+})();
+</script>
+</body></html>
