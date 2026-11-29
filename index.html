@@ -30,13 +30,17 @@
   if (!topic) { document.getElementById('nosrc').style.display = 'flex'; return; }
 
   function fit(el) {
-    const max = Math.round(window.innerHeight * 0.09);
-    let size = max;
-    el.style.fontSize = size + 'px';
-    const box = el;
-    while ((box.scrollHeight > box.clientHeight || box.scrollWidth > box.clientWidth) && size > 12) {
-      size -= 2; el.style.fontSize = size + 'px';
+    // Binárne hľadanie najväčšieho písma, ktoré zmestí do polovice displeja.
+    let lo = 12, hi = Math.round(Math.max(window.innerWidth, window.innerHeight) * 0.5);
+    const fits = (size) => {
+      el.style.fontSize = size + 'px';
+      return el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth;
+    };
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      if (fits(mid)) lo = mid; else hi = mid - 1;
     }
+    el.style.fontSize = lo + 'px';
   }
 
   // Rozdelenie: časť otázky sivo, odpoveď čierno (rovnako ako v aplikácii).
